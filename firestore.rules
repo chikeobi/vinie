@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(userId) {
+      return get(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function currentDealershipId() {
+      return userDoc(request.auth.uid).data.currentDealershipId;
+    }
+
+    function hasRole(roles) {
+      return exists(/databases/$(database)/documents/memberships/$(request.auth.uid + '_' + currentDealershipId()))
+        && get(/databases/$(database)/documents/memberships/$(request.auth.uid + '_' + currentDealershipId())).data.isActive == true
+        && get(/databases/$(database)/documents/memberships/$(request.auth.uid + '_' + currentDealershipId())).data.role in roles;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && userId == request.auth.uid;
+      allow create: if signedIn() && userId == request.auth.uid;
+      allow update: if signedIn() && userId == request.auth.uid;
+      allow delete: if signedIn() && userId == request.auth.uid;
+    }
+
+    match /dealerships/{dealershipId} {
+      allow read: if signedIn() && dealershipId == currentDealershipId();
+      allow create: if signedIn();
+      allow update: if signedIn() && dealershipId == currentDealershipId() && hasRole(['admin', 'manager']);
+    }
+
+    match /memberships/{membershipId} {
+      allow read: if signedIn() && resource.data.dealershipId == currentDealershipId();
+      allow create: if signedIn() && request.resource.data.dealershipId == currentDealershipId() && hasRole(['admin', 'manager']);
+      allow update: if signedIn() && resource.data.dealershipId == currentDealershipId() && hasRole(['admin', 'manager']);
+      allow delete: if signedIn() && (
+        (resource.data.dealershipId == currentDealershipId() && hasRole(['admin', 'manager']))
+        || resource.data.userId == request.auth.uid
+      );
+    }
+
+    match /invites/{inviteId} {
+      allow read: if signedIn() && resource.data.dealershipId == currentDealershipId();
+      allow create: if signedIn() && request.resource.data.dealershipId == currentDealershipId() && hasRole(['admin', 'manager']);
+      allow update: if signedIn() && resource.data.dealershipId == currentDealershipId() && hasRole(['admin', 'manager']);
+    }
+  }
+}
